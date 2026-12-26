@@ -1,0 +1,6 @@
+{
+  "name": "Bé Học Tiếng Anh 1",
+  "description": "Website giúp bé lớp 1 ôn luyện tiếng Anh Review 1 (Units 1–8) đầy đủ Lý thuyết, Nói, Nghe, Đọc, Viết và Thi thử theo đề cương.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
