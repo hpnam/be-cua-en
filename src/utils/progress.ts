@@ -8,7 +8,9 @@ export const DEFAULT_PROGRESS: ProgressData = {
   stars: 0,
   reviewedUnits: [],
   soundEnabled: true,
+  tvMode: false,
   bestScores: {},
+  mathScores: {},
 };
 
 export function loadProgress(): ProgressData {
@@ -21,6 +23,8 @@ export function loadProgress(): ProgressData {
       ...parsed,
       reviewedUnits: Array.isArray(parsed.reviewedUnits) ? parsed.reviewedUnits : [],
       bestScores: parsed.bestScores && typeof parsed.bestScores === 'object' ? parsed.bestScores : {},
+      mathScores: parsed.mathScores && typeof parsed.mathScores === 'object' ? parsed.mathScores : {},
+      tvMode: Boolean(parsed.tvMode),
     };
   } catch {
     return DEFAULT_PROGRESS;

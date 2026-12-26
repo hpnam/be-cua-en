@@ -2,39 +2,137 @@ import { useCallback, useEffect, useState } from 'react';
 import { Header } from './components/Header';
 import { HomeView } from './components/HomeView';
 import { ListeningView } from './components/ListeningView';
+import { MathExamView } from './components/MathExamView';
+import { MathHubView } from './components/MathHubView';
 import { MockTestView } from './components/MockTestView';
 import { PdfPreviewModal } from './components/PdfPreviewModal';
 import { ReadingView } from './components/ReadingView';
 import { SpeakingView } from './components/SpeakingView';
 import { TheoryView } from './components/TheoryView';
+import { TvHomeHub } from './components/TvHomeHub';
 import { WritingView } from './components/WritingView';
+import { generateRandomMathExam, MATH_EXAMS } from './data/mathExams';
 import { ProgressData, SectionKey } from './types/curriculum';
+import { AppRoute, MathExamData } from './types/math';
 import { playChime, stopSpeaking } from './utils/audio';
 import { loadProgress, saveProgress } from './utils/progress';
+import { useTvRemoteNavigation } from './utils/tvRemoteNav';
 
-const MOBILE_TABS: { key: SectionKey; label: string }[] = [
-  { key: 'home', label: 'Trang chủ' },
+const ENGLISH_SUB_TABS: { key: AppRoute; label: string }[] = [
+  { key: 'en-home', label: 'Tổng quan' },
   { key: 'theory', label: 'Lý thuyết' },
   { key: 'speaking', label: 'Nói' },
   { key: 'listening', label: 'Nghe' },
   { key: 'reading', label: 'Đọc' },
   { key: 'writing', label: 'Viết' },
+  { key: 'mock', label: 'Thi thử' },
 ];
 
+const ENGLISH_PDF = {
+  title: 'Đề cương Tiếng Anh 1 gốc (Review 1)',
+  pdfPath: '/assets/aistudio/REVIEW_E1_cc3ee0c0.pdf',
+  downloadName: 'REVIEW_1_Tieng_Anh_1.pdf',
+};
+
+const MATH_PDF = {
+  title: 'Đề ôn tập cuối kì I Lớp 1 (30 đề Toán + 30 đề Tiếng Việt)',
+  pdfPath: '/assets/aistudio/de-on-tap-cuoi-ki-1-lop-1-co-duyen_d06491d1.pdf',
+  downloadName: 'De_On_Tap_Cuoi_Ki_1_Lop_1.pdf',
+};
+
 export default function App() {
-  const [section, setSection] = useState<SectionKey>('home');
+  const [route, setRoute] = useState<AppRoute>('home');
   const [progress, setProgress] = useState<ProgressData>(() => loadProgress());
-  const [pdfOpen, setPdfOpen] = useState(false);
+  const [activeMathExam, setActiveMathExam] = useState<MathExamData | null>(null);
+  const [pdfModal, setPdfModal] = useState<{ open: boolean; kind: 'english' | 'math' }>({
+    open: false,
+    kind: 'math',
+  });
 
   useEffect(() => {
     saveProgress(progress);
   }, [progress]);
 
-  const handleNavigate = useCallback((next: SectionKey) => {
+  const isEnglishRoute =
+    route === 'en-home' ||
+    route === 'theory' ||
+    route === 'speaking' ||
+    route === 'listening' ||
+    route === 'reading' ||
+    route === 'writing' ||
+    route === 'mock';
+
+  const handleNavigate = useCallback((next: AppRoute) => {
     stopSpeaking();
-    setSection(next);
+    setRoute(next);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
+
+  const isTvZeroScrollRoute =
+    progress.tvMode &&
+    (route === 'home' || route === 'math-hub' || route === 'math-exam');
+
+  const handleTvBack = useCallback(() => {
+    if (pdfModal.open) {
+      setPdfModal((prev) => ({ ...prev, open: false }));
+      return;
+    }
+    if (route === 'math-exam') handleNavigate('math-hub');
+    else if (route === 'math-hub') handleNavigate('home');
+    else if (isEnglishRoute && route !== 'en-home') handleNavigate('en-home');
+    else if (route === 'en-home') handleNavigate('home');
+  }, [pdfModal.open, route, isEnglishRoute, handleNavigate]);
+
+  useTvRemoteNavigation({
+    enabled: progress.tvMode,
+    onBack: handleTvBack,
+    focusResetKey: `${route}:${activeMathExam?.id || ''}:${pdfModal.open}`,
+  });
+
+  const handleEnglishSection = useCallback(
+    (section: SectionKey) => {
+      if (section === 'home') handleNavigate('en-home');
+      else handleNavigate(section);
+    },
+    [handleNavigate]
+  );
+
+  const handleStartMathExam = useCallback((examId: string) => {
+    const found = MATH_EXAMS.find((e) => e.id === examId);
+    if (!found) return;
+    stopSpeaking();
+    setActiveMathExam(found);
+    setRoute('math-exam');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const handleStartRandomMath = useCallback(() => {
+    stopSpeaking();
+    setActiveMathExam(generateRandomMathExam());
+    setRoute('math-exam');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const handleFinishMathExam = useCallback(
+    (examId: string, scoreOutOf10: number, correctCount: number, totalCount: number) => {
+      setProgress((prev) => {
+        const current = prev.mathScores[examId];
+        const starsEarned = scoreOutOf10 >= 9 ? 3 : scoreOutOf10 >= 7 ? 2 : 1;
+        return {
+          ...prev,
+          stars: prev.stars + starsEarned,
+          mathScores: {
+            ...prev.mathScores,
+            [examId]:
+              !current || scoreOutOf10 >= current.bestScore
+                ? { bestScore: scoreOutOf10, correctCount, totalCount }
+                : current,
+          },
+        };
+      });
+    },
+    []
+  );
 
   const handleUpdateProfile = useCallback((name: string, className: string) => {
     setProgress((prev) => ({ ...prev, childName: name, className }));
@@ -42,6 +140,10 @@ export default function App() {
 
   const handleToggleSound = useCallback(() => {
     setProgress((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }));
+  }, []);
+
+  const handleToggleTvMode = useCallback(() => {
+    setProgress((prev) => ({ ...prev, tvMode: !prev.tvMode }));
   }, []);
 
   const handleMarkUnitReviewed = useCallback((unitId: number) => {
@@ -113,48 +215,136 @@ export default function App() {
     });
   }, []);
 
-  return (
-    <div className="min-h-screen flex flex-col bg-[#F7F9FC] text-slate-900">
-      <Header activeSection={section} onNavigate={handleNavigate} />
+  const currentPdf = pdfModal.kind === 'english' ? ENGLISH_PDF : MATH_PDF;
 
-      {/* Mobile horizontal tab strip (non-sticky so mobile chrome stays minimal) */}
+  return (
+    <div
+      data-tv-scope="true"
+      className={`flex flex-col bg-[#F7F9FC] text-slate-900 ${
+        progress.tvMode ? 'tv-mode-active' : ''
+      } ${isTvZeroScrollRoute ? 'h-dvh overflow-hidden' : 'min-h-screen'}`}
+    >
+      <Header
+        activeRoute={route}
+        tvMode={progress.tvMode}
+        onNavigate={handleNavigate}
+        onToggleTvMode={handleToggleTvMode}
+      />
+
+      {/* Mobile main subject switcher */}
       <nav
-        aria-label="Chọn phần ôn tập"
+        aria-label="Chọn môn học trên di động"
         className="md:hidden bg-white border-b border-slate-200 overflow-x-auto"
       >
-        <div className="flex items-center gap-1 px-4 py-2 min-w-max">
-          {MOBILE_TABS.map((t) => {
-            const active = section === t.key;
+        <div className="flex items-center gap-1.5 px-4 py-2 min-w-max">
+          {(
+            [
+              ['home', 'Trang chủ'],
+              ['math-hub', 'Toán 1'],
+              ['en-home', 'Tiếng Anh 1'],
+            ] as [AppRoute, string][]
+          ).map(([key, label]) => {
+            const active =
+              route === key ||
+              (key === 'math-hub' && route === 'math-exam') ||
+              (key === 'en-home' && isEnglishRoute);
             return (
               <button
-                key={t.key}
+                key={key}
                 type="button"
-                onClick={() => handleNavigate(t.key)}
-                className={`px-3 py-1.5 text-sm font-medium rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-                  active
-                    ? 'bg-sky-50 text-sky-700 font-semibold'
-                    : 'text-slate-600 hover:bg-slate-50'
+                onClick={() => handleNavigate(key)}
+                className={`px-3.5 py-1.5 text-sm font-medium rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+                  active ? 'bg-sky-50 text-sky-700 font-semibold' : 'text-slate-600'
                 }`}
               >
-                {t.label}
+                {label}
               </button>
             );
           })}
         </div>
       </nav>
 
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-8">
-        {section === 'home' && (
-          <HomeView
+      {/* English sub-navigation when inside Tiếng Anh 1 */}
+      {isEnglishRoute && (
+        <nav
+          aria-label="Các phần Tiếng Anh 1"
+          className="bg-slate-50 border-b border-slate-200 overflow-x-auto"
+        >
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex items-center gap-1.5 min-w-max">
+            {ENGLISH_SUB_TABS.map((t) => {
+              const active = route === t.key;
+              return (
+                <button
+                  key={t.key}
+                  type="button"
+                  onClick={() => handleNavigate(t.key)}
+                  className={`px-3.5 py-1.5 text-sm font-medium rounded-lg whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-400 ${
+                    active
+                      ? 'bg-emerald-600 text-white font-semibold'
+                      : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
+
+      <main
+        className={`flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 ${
+          isTvZeroScrollRoute ? 'min-h-0 overflow-hidden py-3 flex flex-col' : 'pt-8'
+        }`}
+      >
+        {route === 'home' && (
+          <TvHomeHub
             progress={progress}
             onNavigate={handleNavigate}
+            onStartMathExam={handleStartMathExam}
+            onStartRandomMath={handleStartRandomMath}
             onUpdateProfile={handleUpdateProfile}
             onToggleSound={handleToggleSound}
-            onOpenPdf={() => setPdfOpen(true)}
+            onToggleTvMode={handleToggleTvMode}
+            onOpenEnglishPdf={() => setPdfModal({ open: true, kind: 'english' })}
+            onOpenMathPdf={() => setPdfModal({ open: true, kind: 'math' })}
           />
         )}
 
-        {section === 'theory' && (
+        {route === 'math-hub' && (
+          <MathHubView
+            progress={progress}
+            tvMode={progress.tvMode}
+            onSelectExam={handleStartMathExam}
+            onStartRandom={handleStartRandomMath}
+            onOpenMathPdf={() => setPdfModal({ open: true, kind: 'math' })}
+            onBackHome={() => handleNavigate('home')}
+          />
+        )}
+
+        {route === 'math-exam' && activeMathExam && (
+          <MathExamView
+            exam={activeMathExam}
+            tvMode={progress.tvMode}
+            soundEnabled={progress.soundEnabled}
+            childName={progress.childName}
+            onFinishExam={handleFinishMathExam}
+            onBackToHub={() => handleNavigate('math-hub')}
+            onNewRandom={handleStartRandomMath}
+          />
+        )}
+
+        {route === 'en-home' && (
+          <HomeView
+            progress={progress}
+            onNavigate={handleEnglishSection}
+            onUpdateProfile={handleUpdateProfile}
+            onToggleSound={handleToggleSound}
+            onOpenPdf={() => setPdfModal({ open: true, kind: 'english' })}
+          />
+        )}
+
+        {route === 'theory' && (
           <TheoryView
             reviewedUnits={progress.reviewedUnits}
             onMarkUnitReviewed={handleMarkUnitReviewed}
@@ -162,67 +352,82 @@ export default function App() {
           />
         )}
 
-        {section === 'speaking' && (
+        {route === 'speaking' && (
           <SpeakingView
             soundEnabled={progress.soundEnabled}
             onCompleteScore={handleSpeakingComplete}
           />
         )}
 
-        {section === 'listening' && (
+        {route === 'listening' && (
           <ListeningView
             soundEnabled={progress.soundEnabled}
             onCompleteScore={handleListeningComplete}
           />
         )}
 
-        {section === 'reading' && (
+        {route === 'reading' && (
           <ReadingView
             soundEnabled={progress.soundEnabled}
             onCompleteScore={handleReadingComplete}
           />
         )}
 
-        {section === 'writing' && (
+        {route === 'writing' && (
           <WritingView
             soundEnabled={progress.soundEnabled}
             onCompleteScore={handleWritingComplete}
           />
         )}
 
-        {section === 'mock' && (
+        {route === 'mock' && (
           <MockTestView
             childName={progress.childName}
             soundEnabled={progress.soundEnabled}
             onCompleteMock={handleMockComplete}
-            onBackHome={() => handleNavigate('home')}
+            onBackHome={() => handleNavigate('en-home')}
           />
         )}
       </main>
 
-      <footer className="border-t border-slate-200 bg-white mt-auto">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
-          <p>Bé Học Tiếng Anh 1 · Ôn tập Review 1 (Units 1–8)</p>
-          <div className="flex items-center gap-4">
-            <button
-              type="button"
-              onClick={() => setPdfOpen(true)}
-              className="hover:text-slate-900 underline underline-offset-4 cursor-pointer"
-            >
-              Xem đề cương PDF
-            </button>
-            <button
-              type="button"
-              onClick={handleToggleSound}
-              className="hover:text-slate-900 cursor-pointer"
-            >
-              {progress.soundEnabled ? 'Tắt âm hiệu' : 'Bật âm hiệu'}
-            </button>
+      {!progress.tvMode && (
+        <footer className="border-t border-slate-200 bg-white mt-auto">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
+            <p>Bé Học Lớp 1 · Bộ đề Toán cuối kì I &amp; Tiếng Anh Review 1</p>
+            <div className="flex flex-wrap items-center gap-4">
+              <button
+                type="button"
+                onClick={() => setPdfModal({ open: true, kind: 'math' })}
+                className="hover:text-slate-900 underline underline-offset-4 cursor-pointer"
+              >
+                PDF Toán &amp; Tiếng Việt
+              </button>
+              <button
+                type="button"
+                onClick={() => setPdfModal({ open: true, kind: 'english' })}
+                className="hover:text-slate-900 underline underline-offset-4 cursor-pointer"
+              >
+                PDF Tiếng Anh
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleTvMode}
+                className="hover:text-slate-900 cursor-pointer"
+              >
+                Bật chế độ TV
+              </button>
+            </div>
           </div>
-        </div>
-      </footer>
+        </footer>
+      )}
 
-      <PdfPreviewModal open={pdfOpen} onClose={() => setPdfOpen(false)} />
+      <PdfPreviewModal
+        open={pdfModal.open}
+        title={currentPdf.title}
+        pdfPath={currentPdf.pdfPath}
+        downloadName={currentPdf.downloadName}
+        onClose={() => setPdfModal((prev) => ({ ...prev, open: false }))}
+      />
     </div>
   );
 }

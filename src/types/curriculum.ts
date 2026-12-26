@@ -199,6 +199,7 @@ export interface ProgressData {
   stars: number;
   reviewedUnits: number[];
   soundEnabled: boolean;
+  tvMode: boolean;
   bestScores: {
     speaking?: { correct: number; total: number };
     listening?: { correct: number; total: number };
@@ -206,4 +207,5 @@ export interface ProgressData {
     writing?: { correct: number; total: number };
     mock?: { correct: number; total: number; bestOutOf10: number };
   };
+  mathScores: Record<string, { bestScore: number; correctCount: number; totalCount: number }>;
 }
